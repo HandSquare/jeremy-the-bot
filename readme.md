@@ -91,4 +91,4 @@ Routing lives in `server/commands.js` as a flat `COMMANDS` array of `{name, matc
 
 ![](https://jeremy-the-bot-production.up.railway.app/status.png?cache=none)
 
-bump
+bumps
