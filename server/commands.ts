@@ -170,7 +170,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'what-means',
-    match: (event) => event.text.match(/[Ww]hat means (.*)/),
+    match: (event) => event.text.match(/[Ww]hat means (.*)/s),
     handle: async (event, m) => {
       await addReactionOnce(event.channel, event.ts, 'eyes');
       await performGoogleImageSearch(event, m[1]);
@@ -178,7 +178,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'pull-up-either',
-    match: (event) => event.text.match(/, pull up (.*) or (.*)/),
+    match: (event) => event.text.match(/, pull up (.*) or (.*)/s),
     handle: async (event, m) => {
       await addReactionOnce(event.channel, event.ts, 'eyes');
       await addReactionOnce(event.channel, event.ts, 'game_die');
@@ -188,7 +188,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'pull-up',
-    match: (event) => event.text.match(/, pull up (.*)/),
+    match: (event) => event.text.match(/, pull up (.*)/s),
     handle: async (event, m) => {
       await addReactionOnce(event.channel, event.ts, 'eyes');
       performGptImageSearch(event, m[1]);
@@ -223,7 +223,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'gif',
-    match: (event) => event.text.match(/, gif (.*)/i),
+    match: (event) => event.text.match(/, gif (.*)/is),
     handle: (event, m) => {
       const original = m[1];
       const prompt = people.resolveImagePrompt(original);
@@ -248,7 +248,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'generate',
-    match: (event) => event.text.match(/, generate (.*)/),
+    match: (event) => event.text.match(/, generate (.*)/s),
     handle: (event, m) => {
       const original = m[1];
       const prompt = people.resolveImagePrompt(original);
@@ -258,7 +258,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'edit',
-    match: (event) => event.text.match(/, edit (.*)/i),
+    match: (event) => event.text.match(/, edit (.*)/is),
     handle: async (event, m) => {
       const sourceMessage = messageHasImage(event)
         ? event
@@ -394,7 +394,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'look-up',
-    match: (event) => event.text.match(/, look up (.*)/),
+    match: (event) => event.text.match(/, look up (.*)/s),
     handle: async (event, m) => {
       await addReactionOnce(event.channel, event.ts, 'mag_right');
       await performGoogleTextSearch(event, m[1]);
