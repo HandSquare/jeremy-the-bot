@@ -8,6 +8,11 @@ import { GIF_REQUEST_PARAMS } from './gif';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
+// Hosts like Wikimedia return 403 to generic user agents (e.g. axios's
+// default); their policy asks bots to identify themselves with a contact URL.
+const BOT_USER_AGENT =
+  'JeremyBot/1.0 (+https://github.com/HandSquare/jeremy-the-bot)';
+
 const downloadSlackFile = async (file: SlackFile): Promise<Buffer> => {
   const link = file.url_private_download || file.url_private;
   const resp = await axios.get(link!, {
@@ -32,6 +37,7 @@ const downloadImage = async (
   const response = await axios.get(source.url, {
     responseType: 'arraybuffer',
     timeout: 15_000,
+    headers: { 'User-Agent': BOT_USER_AGENT },
   });
   const contentType = String(response.headers['content-type'] || '')
     .split(';')[0]
