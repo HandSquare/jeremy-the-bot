@@ -35,6 +35,58 @@ const downloadWithYtDlp = (url: string, outPath: string): Promise<void> =>
     });
   });
 
+const APIFY_INSTAGRAM_ACTOR = 'apify~instagram-scraper';
+// Hard ceiling in USD per Apify run, so a runaway run can't drain the account.
+const APIFY_MAX_CHARGE_USD = 0.05;
+const INSTAGRAM_URL = /instagram\.com\//i;
+
+// Instagram blocks logged-out yt-dlp, so ask Apify for the post's direct mp4 URL.
+const downloadWithApify = async (
+  url: string,
+  outPath: string
+): Promise<void> => {
+  const token = process.env.APIFY_TOKEN;
+  if (!token) throw new Error('APIFY_TOKEN not set');
+  const endpoint =
+    `https://api.apify.com/v2/acts/${APIFY_INSTAGRAM_ACTOR}/run-sync-get-dataset-items` +
+    `?maxTotalChargeUsd=${APIFY_MAX_CHARGE_USD}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      directUrls: [url],
+      resultsType: 'posts',
+      resultsLimit: 1,
+    }),
+  });
+  if (!res.ok)
+    throw new Error(`Apify ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const items: any[] = await res.json();
+  const post = items[0];
+  const videoUrl =
+    post?.videoUrl ||
+    post?.childPosts?.find((child: any) => child.videoUrl)?.videoUrl;
+  if (!videoUrl) throw new Error('Apify: no video in post');
+  const video = await fetch(videoUrl);
+  if (!video.ok) throw new Error(`Apify video fetch ${video.status}`);
+  fs.writeFileSync(outPath, Buffer.from(await video.arrayBuffer()));
+};
+
+// Instagram goes through Apify first; everything else (and Apify failures) uses yt-dlp.
+const downloadVideo = async (url: string, outPath: string): Promise<void> => {
+  if (INSTAGRAM_URL.test(url)) {
+    try {
+      return await downloadWithApify(url, outPath);
+    } catch (e: any) {
+      console.log('getVideo Apify failed, falling back to yt-dlp:', e.message);
+    }
+  }
+  return downloadWithYtDlp(url, outPath);
+};
+
 const RATE_LIMIT_RETRY_MS = 30_000;
 const GENERAL_RETRY_MS = 120_000;
 const isRateLimitError = (err: Error) =>
@@ -60,12 +112,12 @@ const getVideo = async (
 
   try {
     try {
-      await downloadWithYtDlp(url, outPath);
+      await downloadVideo(url, outPath);
     } catch (e: any) {
       if (!isRateLimitError(e)) throw e;
       console.log('getVideo rate-limited, retrying in 30s:', e.message);
       await sleep(RATE_LIMIT_RETRY_MS);
-      await downloadWithYtDlp(url, outPath);
+      await downloadVideo(url, outPath);
     }
     const buffer = fs.readFileSync(outPath);
     const uploadArgs = {
@@ -96,7 +148,7 @@ const getVideo = async (
       for (let attempt = 1; attempt <= 2; attempt++) {
         await sleep(GENERAL_RETRY_MS);
         try {
-          await downloadWithYtDlp(url, outPath);
+          await downloadVideo(url, outPath);
           const retryBuffer = fs.readFileSync(outPath);
           const retryArgs = {
             channel_id: event.channel,
