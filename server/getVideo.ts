@@ -40,11 +40,22 @@ const APIFY_INSTAGRAM_ACTOR = 'apify~instagram-scraper';
 const APIFY_MAX_CHARGE_USD = 0.05;
 const INSTAGRAM_URL = /instagram\.com\//i;
 
-// Instagram blocks logged-out yt-dlp, so ask Apify for the post's direct mp4 URL.
+// File extension for the upload, e.g. 'mp4', 'jpg', 'webp'.
+type MediaExt = string;
+
+// Instagram serves photos as WebP or JPEG; name the file to match what it sent.
+const imageExt = (contentType: string | null): MediaExt => {
+  const subtype = contentType?.split(';')[0].split('/')[1];
+  if (!subtype || subtype === 'jpeg') return 'jpg';
+  return subtype;
+};
+
+// Instagram blocks logged-out yt-dlp, so ask Apify for the post's direct media URL.
+// Photo posts (including photo + music, whose audio Apify doesn't expose) send the first image.
 const downloadWithApify = async (
   url: string,
   outPath: string
-): Promise<void> => {
+): Promise<MediaExt> => {
   const token = process.env.APIFY_TOKEN;
   if (!token) throw new Error('APIFY_TOKEN not set');
   const endpoint =
@@ -69,14 +80,20 @@ const downloadWithApify = async (
   const videoUrl =
     post?.videoUrl ||
     post?.childPosts?.find((child: any) => child.videoUrl)?.videoUrl;
-  if (!videoUrl) throw new Error('Apify: no video in post');
-  const video = await fetch(videoUrl);
-  if (!video.ok) throw new Error(`Apify video fetch ${video.status}`);
-  fs.writeFileSync(outPath, Buffer.from(await video.arrayBuffer()));
+  const mediaUrl =
+    videoUrl || post?.displayUrl || post?.childPosts?.[0]?.displayUrl;
+  if (!mediaUrl) throw new Error('Apify: no media in post');
+  const media = await fetch(mediaUrl);
+  if (!media.ok) throw new Error(`Apify media fetch ${media.status}`);
+  fs.writeFileSync(outPath, Buffer.from(await media.arrayBuffer()));
+  return videoUrl ? 'mp4' : imageExt(media.headers.get('content-type'));
 };
 
 // Instagram goes through Apify first; everything else (and Apify failures) uses yt-dlp.
-const downloadVideo = async (url: string, outPath: string): Promise<void> => {
+const downloadVideo = async (
+  url: string,
+  outPath: string
+): Promise<MediaExt> => {
   if (INSTAGRAM_URL.test(url)) {
     try {
       return await downloadWithApify(url, outPath);
@@ -84,7 +101,8 @@ const downloadVideo = async (url: string, outPath: string): Promise<void> => {
       console.log('getVideo Apify failed, falling back to yt-dlp:', e.message);
     }
   }
-  return downloadWithYtDlp(url, outPath);
+  await downloadWithYtDlp(url, outPath);
+  return 'mp4';
 };
 
 const RATE_LIMIT_RETRY_MS = 30_000;
@@ -109,21 +127,22 @@ const getVideo = async (
 
   const id = `video-${Date.now()}`;
   const outPath = path.join(os.tmpdir(), `${id}.mp4`);
+  let ext: MediaExt = 'mp4';
 
   try {
     try {
-      await downloadVideo(url, outPath);
+      ext = await downloadVideo(url, outPath);
     } catch (e: any) {
       if (!isRateLimitError(e)) throw e;
       console.log('getVideo rate-limited, retrying in 30s:', e.message);
       await sleep(RATE_LIMIT_RETRY_MS);
-      await downloadVideo(url, outPath);
+      ext = await downloadVideo(url, outPath);
     }
     const buffer = fs.readFileSync(outPath);
     const uploadArgs = {
       channel_id: event.channel,
       file: buffer,
-      filename: `${id}.mp4`,
+      filename: `${id}.${ext}`,
     } as any;
     if (event.thread_ts) uploadArgs.thread_ts = event.thread_ts;
     await web.filesUploadV2(uploadArgs);
@@ -148,12 +167,12 @@ const getVideo = async (
       for (let attempt = 1; attempt <= 2; attempt++) {
         await sleep(GENERAL_RETRY_MS);
         try {
-          await downloadVideo(url, outPath);
+          ext = await downloadVideo(url, outPath);
           const retryBuffer = fs.readFileSync(outPath);
           const retryArgs = {
             channel_id: event.channel,
             file: retryBuffer,
-            filename: `${id}.mp4`,
+            filename: `${id}.${ext}`,
           } as any;
           if (event.thread_ts) retryArgs.thread_ts = event.thread_ts;
           await web.filesUploadV2(retryArgs);
