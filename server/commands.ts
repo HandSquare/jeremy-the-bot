@@ -39,7 +39,7 @@ const messageHasImage = (msg: SlackMessageEvent | SlackMessage): boolean =>
 const HISTORY_LOOKBACK_LIMIT = 50;
 
 const VIDEO_URL_PATTERNS = [
-  /instagram\.com\/(?:reel|reels|p)\/[\w-]+/i,
+  /instagram\.com\/(?:reel|reels|p|share)\/[\w-]+/i,
   /(?:vm|vt|www|m)?\.?tiktok\.com\//i,
   /(?:x|twitter)\.com\/[^/]+\/status\/\d+/i,
 ];

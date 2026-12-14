@@ -39,6 +39,35 @@ const APIFY_INSTAGRAM_ACTOR = 'apify~instagram-scraper';
 // Hard ceiling in USD per Apify run, so a runaway run can't drain the account.
 const APIFY_MAX_CHARGE_USD = 0.05;
 const INSTAGRAM_URL = /instagram\.com\//i;
+const INSTAGRAM_SHARE_URL = /instagram\.com\/share\//i;
+// The post URL a share link redirects to, minus its tracking query (?jplx=...).
+const INSTAGRAM_POST_URL =
+  /^https:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p)\/[\w-]+\/?/i;
+const SHARE_RESOLVE_TIMEOUT_MS = 10_000;
+
+// Share links (instagram.com/share/<code>) redirect to the real /reel/ or /p/ URL.
+// Falls back to the original URL if the redirect doesn't lead to a post.
+const resolveInstagramShareUrl = async (url: string): Promise<string> => {
+  if (!INSTAGRAM_SHARE_URL.test(url)) return url;
+  try {
+    const res = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(SHARE_RESOLVE_TIMEOUT_MS),
+    });
+    const location = res.headers.get('location');
+    const postUrl = location
+      ? new URL(location, url).href.match(INSTAGRAM_POST_URL)?.[0]
+      : undefined;
+    if (postUrl) return postUrl;
+    console.log(
+      `getVideo share link didn't redirect to a post (${res.status} ${location}):`,
+      url
+    );
+  } catch (e: any) {
+    console.log('getVideo share link resolve failed:', e.message);
+  }
+  return url;
+};
 
 // File extension for the upload, e.g. 'mp4', 'jpg', 'webp'.
 type MediaExt = string;
@@ -94,14 +123,15 @@ const downloadVideo = async (
   url: string,
   outPath: string
 ): Promise<MediaExt> => {
-  if (INSTAGRAM_URL.test(url)) {
+  const target = await resolveInstagramShareUrl(url);
+  if (INSTAGRAM_URL.test(target)) {
     try {
-      return await downloadWithApify(url, outPath);
+      return await downloadWithApify(target, outPath);
     } catch (e: any) {
       console.log('getVideo Apify failed, falling back to yt-dlp:', e.message);
     }
   }
-  await downloadWithYtDlp(url, outPath);
+  await downloadWithYtDlp(target, outPath);
   return 'mp4';
 };
 
