@@ -36,6 +36,7 @@ Slack bot that responds to messages with AI-generated text, images, and link pre
 - `server/sendPageScreenshot.ts` — link previews via thum.io (screenshot API)
 - `server/performGoogleSearch.ts` — Google image/text search with reachability check
 - `server/findImageWithGpt.ts` — "pull up" image search (OpenAI `gpt-5.6-luna` + web search, chat context, Google fallback)
+- `server/sites.ts` — "make ..." websites (OpenAI `gpt-6.2-sol` + web search), served at `/s/:slug`; `server/checkSite.ts` checks them in headless Chromium
 
 ## Slack File Uploads
 

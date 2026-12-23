@@ -47,7 +47,7 @@ const extractHtml = (text: string): string => {
 
 const generateOnce = async (input: string): Promise<string> => {
   const response = await openai.responses.create({
-    model: 'gpt-5.6-luna',
+    model: 'gpt-6.2-sol',
     tools: [{ type: 'web_search_preview' }],
     instructions: INSTRUCTIONS,
     input,
