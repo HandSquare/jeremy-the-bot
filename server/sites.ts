@@ -128,12 +128,35 @@ export const notifyInterruptedBuilds = () =>
     )
   );
 
+// A one-line Jeremy-style quip to go with the link. Runs alongside the build,
+// so it adds no wait; returns '' on failure so the link still posts.
+const makeQuip = async (request: string): Promise<string> => {
+  try {
+    const response = await openai.responses.create({
+      model: 'gpt-5.4-nano',
+      instructions:
+        'You are Jeremy, a guy in a Slack group chat who often responds with stupid puns. ' +
+        'You just built a little website for a friend. Write ONE short line (under 15 words) to post with the link, ' +
+        'ideally a pun about what they asked for. No link, no greeting, no quotes, at most one emoji.',
+      input: request,
+    });
+    return response.output_text.trim();
+  } catch (e: any) {
+    console.log('site quip error', e.message);
+    return '';
+  }
+};
+
+const withQuip = (quip: string, rest: string) =>
+  quip ? `${quip}\n${rest}` : rest;
+
 export const makeSite = (event: SlackMessageEvent, prompt: string) => {
   const threadTs = event.thread_ts || event.ts;
   return withErrorReply(event, threadTs, async () => {
-    const [html, baseSlug] = await Promise.all([
+    const [html, baseSlug, quip] = await Promise.all([
       generateHtml(`Build this: ${prompt}`),
       generateSlug(prompt),
+      makeQuip(prompt),
     ]);
     const slug = `${baseSlug}-${crypto
       .randomBytes(SLUG_SUFFIX_BYTES)
@@ -151,10 +174,13 @@ export const makeSite = (event: SlackMessageEvent, prompt: string) => {
     await postLink(
       event,
       threadTs,
-      `${siteUrl(
-        slug,
-        site.version
-      )}\nreply in this thread with "jeremy, ..." to change it`,
+      withQuip(
+        quip,
+        `${siteUrl(
+          slug,
+          site.version
+        )}\nreply in this thread with "jeremy, ..." to change it`
+      ),
       true
     );
   });
@@ -170,9 +196,12 @@ export const updateSite = (
   request: string
 ) =>
   withErrorReply(event, site.threadTs, async () => {
-    const html = await generateHtml(
-      `Here is the current site:\n\n${site.html}\n\nApply this change and return the full updated HTML document: ${request}`
-    );
+    const [html, quip] = await Promise.all([
+      generateHtml(
+        `Here is the current site:\n\n${site.html}\n\nApply this change and return the full updated HTML document: ${request}`
+      ),
+      makeQuip(`${site.prompt} (they asked to change: ${request})`),
+    ]);
     const updated: Site = {
       ...site,
       html,
@@ -181,7 +210,11 @@ export const updateSite = (
     };
     await saveSite(slug, updated);
     await prewarmOgImage(slug);
-    await postLink(event, site.threadTs, siteUrl(slug, updated.version));
+    await postLink(
+      event,
+      site.threadTs,
+      withQuip(quip, siteUrl(slug, updated.version))
+    );
   });
 
 const escapeAttr = (s: string) =>
