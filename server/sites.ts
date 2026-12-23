@@ -3,9 +3,8 @@ import OpenAI from 'openai';
 import { web } from './slackClient';
 import { addReactionOnce } from './reactionUtils';
 import generateSlug from './generateSlug';
-import checkSite from './checkSite';
+import checkSite, { screenshotSite } from './checkSite';
 import { getSite, saveSite, findSiteByThread, Site } from './db';
-import { getScreenshot } from './sendPageScreenshot';
 import { SlackMessageEvent } from './types';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -145,6 +144,7 @@ export const makeSite = (event: SlackMessageEvent, prompt: string) => {
       updatedAt: Date.now(),
     };
     await saveSite(slug, site);
+    await prewarmOgImage(slug);
     await postLink(
       event,
       threadTs,
@@ -177,6 +177,7 @@ export const updateSite = (
       updatedAt: Date.now(),
     };
     await saveSite(slug, updated);
+    await prewarmOgImage(slug);
     await postLink(event, site.threadTs, siteUrl(slug, updated.version));
   });
 
@@ -224,13 +225,19 @@ export { SITE_CSP };
 // per unfurl, and a restart just means one re-fetch.
 const ogCache = new Map<string, Buffer>();
 
+// Renders the preview before the link is posted, so Slack's unfurl (which
+// gives up after a few seconds) gets a cached image instead of waiting.
+const prewarmOgImage = (slug: string) =>
+  getSiteOgImage(slug).catch((e) => console.log('og prewarm error', e.message));
+
 export const getSiteOgImage = async (slug: string): Promise<Buffer | null> => {
   const site = await getSite(slug);
   if (!site) return null;
   const key = `${slug}@${site.version}`;
   const cached = ogCache.get(key);
   if (cached) return cached;
-  const data = await getScreenshot(siteUrl(slug, site.version));
+  // Our own Chromium: thum.io returns 403 to requests from Railway.
+  const data = await screenshotSite(site.html, SITE_CSP);
   ogCache.set(key, data);
   return data;
 };

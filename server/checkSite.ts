@@ -63,6 +63,13 @@ const collectRuntimeProblems = async (
   }
 };
 
+// Renders the page exactly as visitors get it and returns a PNG, for link
+// previews. Throws if Chromium can't run.
+export const screenshotSite = async (
+  html: string,
+  csp: string
+): Promise<Buffer> => (await collectRuntimeProblems(html, csp)).screenshot;
+
 // Catches what doesn't throw: watermarked tiles, empty charts, stuck spinners.
 const reviewScreenshot = async (screenshot: Buffer): Promise<string[]> => {
   const response = await openai.responses.create({
