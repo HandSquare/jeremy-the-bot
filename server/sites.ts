@@ -51,11 +51,14 @@ const generateHtml = async (input: string): Promise<string> => {
 const postLink = async (
   event: SlackMessageEvent,
   threadTs: string,
-  text: string
+  text: string,
+  // Also show the thread reply in the channel ("Also send to channel").
+  broadcast = false
 ) => {
   await web.chat.postMessage({
     channel: event.channel,
     thread_ts: threadTs,
+    reply_broadcast: broadcast,
     text,
     unfurl_links: true,
   });
@@ -104,7 +107,8 @@ export const makeSite = (event: SlackMessageEvent, prompt: string) => {
       `${siteUrl(
         slug,
         site.version
-      )}\nreply in this thread with "jeremy, ..." to change it`
+      )}\nreply in this thread with "jeremy, ..." to change it`,
+      true
     );
   });
 };
