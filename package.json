@@ -29,6 +29,7 @@
     "firebase-admin": "^14.5.0",
     "openai": "^5.12.2",
     "path": "^0.12.7",
+    "playwright-core": "^1.66.0",
     "stopword": "^0.2.4",
     "typescript": "^6.0.3"
   },

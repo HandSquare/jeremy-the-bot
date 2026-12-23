@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import { web } from './slackClient';
 import { addReactionOnce } from './reactionUtils';
 import generateSlug from './generateSlug';
+import checkSite from './checkSite';
 import { getSite, saveSite, findSiteByThread, Site } from './db';
 import { getScreenshot } from './sendPageScreenshot';
 import { SlackMessageEvent } from './types';
@@ -20,7 +21,8 @@ const INSTRUCTIONS =
   'Put all CSS and JS inline. You may load libraries from public CDNs (e.g. Chart.js, D3, Leaflet) via <script src>. ' +
   'Include a descriptive <title>. Make it look good and work on mobile. ' +
   'When the request involves real-world facts or data, use web search to research it first, embed the real data in the page, ' +
-  'and cite sources in a small footer. Never invent numbers and present them as real.';
+  'and cite sources in a small footer. Never invent numbers and present them as real. ' +
+  'Only use services that work without an API key.';
 
 export const siteBaseUrl = (): string => {
   const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
@@ -35,10 +37,12 @@ const extractHtml = (text: string): string => {
   const fenced = text.match(/```(?:html)?\s*([\s\S]*?)```/i);
   const html = (fenced ? fenced[1] : text).trim();
   if (!/<html[\s>]/i.test(html)) throw new Error('model did not return HTML');
-  return html;
+  // Models often invent subresource-integrity hashes, which makes the browser
+  // block the CDN file. Drop them.
+  return html.replace(/\s+integrity=(["'])[^"']*\1/gi, '');
 };
 
-const generateHtml = async (input: string): Promise<string> => {
+const generateOnce = async (input: string): Promise<string> => {
   const response = await openai.responses.create({
     model: 'gpt-5.6-luna',
     tools: [{ type: 'web_search_preview' }],
@@ -46,6 +50,27 @@ const generateHtml = async (input: string): Promise<string> => {
     input,
   });
   return extractHtml(response.output_text);
+};
+
+// Rounds of "here's what broke, fix it" after the first draft.
+const MAX_FIX_ROUNDS = 2;
+
+// Generates the page, then loads it in a headless browser and feeds any
+// errors back to the model until it comes back clean or we run out of rounds.
+const generateHtml = async (input: string): Promise<string> => {
+  let html = await generateOnce(input);
+  for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
+    const problems = await checkSite(html, SITE_CSP);
+    if (!problems.length) break;
+    console.log(`site check round ${round}:`, problems);
+    html = await generateOnce(
+      `This page is broken when loaded in a browser:\n- ${problems.join(
+        '\n- '
+      )}\n\n` +
+        `Fix these problems and return the full corrected HTML document. Keep everything else the same.\n\n${html}`
+    );
+  }
+  return html;
 };
 
 const postLink = async (
@@ -162,9 +187,12 @@ const injectMeta = (slug: string, site: Site): string => {
     : `${meta}\n${site.html}`;
 };
 
-// Sandbox gives the page an opaque origin, so its scripts can't call the
-// bot's own endpoints (e.g. POST /start) with same-origin privileges.
-const SITE_CSP = 'sandbox allow-scripts allow-forms allow-popups allow-modals';
+// Sandbox blocks top-level navigation tricks; allow-same-origin keeps a real
+// origin so pages send a Referer (OSM tiles 403 without one) and can use
+// localStorage. Low stakes (see AGENTS.md), so we accept that page scripts
+// could call the bot's own endpoints.
+const SITE_CSP =
+  'sandbox allow-scripts allow-forms allow-popups allow-modals allow-same-origin';
 
 export const serveSite = async (slug: string): Promise<string | null> => {
   const site = await getSite(slug);
