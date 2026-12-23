@@ -4,6 +4,7 @@
     "aptPackages": [
       "ffmpeg",
       "chromium"
-    ]
+    ],
+    "startCommand": "node dist/server/index.js"
   }
 }
