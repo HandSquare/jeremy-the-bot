@@ -3,7 +3,7 @@ import path from 'path';
 
 import 'dotenv/config';
 
-import { rtm } from './slackClient';
+import { rtm, web } from './slackClient';
 import handleMessage from './handleMessage';
 import { gatherEmoji } from './emojiList';
 import handleReaction from './handleReaction';
@@ -13,12 +13,8 @@ import { startStore } from './db';
 import { init as initMessageHistory } from './messageHistoryPersistence';
 import { init as initPeople } from './people';
 import { startTimer } from './timer';
-import {
-  serveSite,
-  SITE_CSP,
-  getSiteOgImage,
-  notifyInterruptedBuilds,
-} from './sites';
+import { serveSite, SITE_CSP, getSiteOgImage } from './sites';
+import { waitForInFlight } from './inFlight';
 
 const app = express();
 
@@ -51,12 +47,40 @@ boot().catch((err) => {
   process.exit(1);
 });
 
-// Railway sends SIGTERM to the old container on deploy; let in-flight site
-// builds' threads know before we die.
+// Leave this much of Railway's drain window to post apologies and exit
+// before it force-kills the container.
+const SHUTDOWN_MARGIN_MS = 10_000;
+const MS_PER_SECOND = 1000;
+
+// Railway sends SIGTERM to the old container once the new one is up. Stop
+// taking new messages (the new container has them), let running commands
+// finish within the drain window, and apologize in threads for any that
+// don't.
+let shuttingDown = false;
 process.on('SIGTERM', async () => {
-  await notifyInterruptedBuilds().catch((e) =>
-    console.error('notify interrupted builds error', e.message)
-  );
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const drainMs =
+    Number(process.env.RAILWAY_DEPLOYMENT_DRAINING_SECONDS || 0) *
+    MS_PER_SECOND;
+  try {
+    await rtm.disconnect();
+    const leftover = await waitForInFlight(
+      Math.max(0, drainMs - SHUTDOWN_MARGIN_MS)
+    );
+    console.log(`shutting down with ${leftover.length} command(s) unfinished`);
+    await Promise.all(
+      leftover.map(({ channel, threadTs }) =>
+        web.chat.postMessage({
+          channel,
+          thread_ts: threadTs,
+          text: 'oops, got trapped in a deployment, send it again :pray:',
+        })
+      )
+    );
+  } catch (e: any) {
+    console.error('shutdown error', e.message);
+  }
   process.exit(0);
 });
 

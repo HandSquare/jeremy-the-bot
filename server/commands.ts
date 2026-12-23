@@ -29,6 +29,7 @@ import sanityCheck from './sanityCheck';
 import { SlackMessageEvent, SlackMessage, Command } from './types';
 import { getMessageImageSources } from './imageSources';
 import { isTopLevelMessage } from './slackMessages';
+import { track } from './inFlight';
 import { makeSite, findThreadSite, updateSite } from './sites';
 
 // ----- helpers -----
@@ -211,7 +212,7 @@ const COMMANDS: Command[] = [
       await addReactionOnce(event.channel, event.ts, 'eyes');
       await addReactionOnce(event.channel, event.ts, 'game_die');
       const idx = Math.random() > 0.5 ? 1 : 2;
-      performGptImageSearch(event, m[idx]);
+      track(event, performGptImageSearch(event, m[idx]));
     },
   },
   {
@@ -219,7 +220,7 @@ const COMMANDS: Command[] = [
     match: (event) => event.text.match(/, pull up (.*)/s),
     handle: async (event, m) => {
       await addReactionOnce(event.channel, event.ts, 'eyes');
-      performGptImageSearch(event, m[1]);
+      track(event, performGptImageSearch(event, m[1]));
     },
   },
   {
@@ -230,22 +231,28 @@ const COMMANDS: Command[] = [
     handle: async (event) => {
       const imageMessage = await findLastImageMessage(event);
       if (imageMessage) {
-        getImageEdit(
+        track(
           event,
-          imageMessage,
-          'animate this image',
-          imageMessage.text || 'animated gif',
-          { gif: true }
+          getImageEdit(
+            event,
+            imageMessage,
+            'animate this image',
+            imageMessage.text || 'animated gif',
+            { gif: true }
+          )
         );
         return;
       }
       const lastMessage = await findLastTextMessage(event);
       if (!lastMessage) return;
-      getDallEImage(
+      track(
         event,
-        people.resolveImagePrompt(lastMessage.text!),
-        lastMessage.text!,
-        { gif: true }
+        getDallEImage(
+          event,
+          people.resolveImagePrompt(lastMessage.text!),
+          lastMessage.text!,
+          { gif: true }
+        )
       );
     },
   },
@@ -256,8 +263,11 @@ const COMMANDS: Command[] = [
       const original = m[1];
       const prompt = people.resolveImagePrompt(original);
       if (messageHasImage(event))
-        getImageEdit(event, event, prompt, original, { gif: true });
-      else getDallEImage(event, prompt, original, { gif: true });
+        track(
+          event,
+          getImageEdit(event, event, prompt, original, { gif: true })
+        );
+      else track(event, getDallEImage(event, prompt, original, { gif: true }));
     },
   },
   {
@@ -267,10 +277,13 @@ const COMMANDS: Command[] = [
     handle: async (event) => {
       const lastMessage = await findLastTextMessage(event);
       if (!lastMessage) return;
-      getDallEImage(
+      track(
         event,
-        people.resolveImagePrompt(lastMessage.text!),
-        lastMessage.text!
+        getDallEImage(
+          event,
+          people.resolveImagePrompt(lastMessage.text!),
+          lastMessage.text!
+        )
       );
     },
   },
@@ -280,8 +293,9 @@ const COMMANDS: Command[] = [
     handle: (event, m) => {
       const original = m[1];
       const prompt = people.resolveImagePrompt(original);
-      if (messageHasImage(event)) getImageEdit(event, event, prompt, original);
-      else getDallEImage(event, prompt, original);
+      if (messageHasImage(event))
+        track(event, getImageEdit(event, event, prompt, original));
+      else track(event, getDallEImage(event, prompt, original));
     },
   },
   {
@@ -300,11 +314,14 @@ const COMMANDS: Command[] = [
         return;
       }
       const original = m[1];
-      getImageEdit(
+      track(
         event,
-        sourceMessage,
-        people.resolveImagePrompt(`edit ${original}`),
-        original
+        getImageEdit(
+          event,
+          sourceMessage,
+          people.resolveImagePrompt(`edit ${original}`),
+          original
+        )
       );
     },
   },
@@ -321,10 +338,13 @@ const COMMANDS: Command[] = [
         channel: event.channel,
         thread_ts: event.thread_ts,
       });
-      getDallEImage(
+      track(
         event,
-        people.resolveImagePrompt(`a portrait of ${description}`),
-        name
+        getDallEImage(
+          event,
+          people.resolveImagePrompt(`a portrait of ${description}`),
+          name
+        )
       );
     },
   },
@@ -364,7 +384,7 @@ const COMMANDS: Command[] = [
       const lastMessage = await findLastTextMessage(event);
       if (!lastMessage) return;
       await addReactionOnce(event.channel, event.ts, 'eyes');
-      performGptImageSearch(event, lastMessage.text!);
+      track(event, performGptImageSearch(event, lastMessage.text!));
     },
   },
   {
@@ -382,10 +402,13 @@ const COMMANDS: Command[] = [
         : await findLastImageMessage(event);
       if (sourceMessage) {
         const source = getMessageImageSources(sourceMessage)[0];
-        describeImage(
+        track(
           event,
-          source.kind === 'slack-file' ? source.file : undefined,
-          source.kind === 'url' ? source.url : undefined
+          describeImage(
+            event,
+            source.kind === 'slack-file' ? source.file : undefined,
+            source.kind === 'url' ? source.url : undefined
+          )
         );
         return;
       }
@@ -394,7 +417,7 @@ const COMMANDS: Command[] = [
         lastMessage?.text || lastMessage?.message?.text
       );
       if (url) {
-        describeImage(event, undefined, url);
+        track(event, describeImage(event, undefined, url));
       } else if (lastMessage?.text) {
         const query = removeStopwords(lastMessage.text.split(' ')).join(' ');
         await performGoogleImageSearch(event, query);
@@ -435,11 +458,14 @@ const COMMANDS: Command[] = [
       const sourceMessage = await findLastImageMessage(event);
       if (!sourceMessage) return;
       await addReactionOnce(event.channel, event.ts, 'eyes');
-      getImageEdit(
+      track(
         event,
-        sourceMessage,
-        'Crop and zoom into the center 40% of the image, filling the entire frame. The result should feel dramatically closer, like a 2.5x zoom.',
-        'enhance'
+        getImageEdit(
+          event,
+          sourceMessage,
+          'Crop and zoom into the center 40% of the image, filling the entire frame. The result should feel dramatically closer, like a 2.5x zoom.',
+          'enhance'
+        )
       );
     },
   },
@@ -580,7 +606,7 @@ const COMMANDS: Command[] = [
       }
     },
     handle: (event) => {
-      getChatbot(event, event.text);
+      track(event, getChatbot(event, event.text));
     },
   },
   // Catch-all chat trigger — must be the last command so specific
@@ -592,7 +618,7 @@ const COMMANDS: Command[] = [
         ? event.text.toLowerCase().match(/jeremy, (.*)/s)
         : null,
     handle: (event, m) => {
-      getChatbot(event, m[1]);
+      track(event, getChatbot(event, m[1]));
     },
   },
 ];
@@ -603,7 +629,7 @@ export const runCommand = async (
   for (const cmd of COMMANDS) {
     const m = await cmd.match(event);
     if (m) {
-      await cmd.handle(event, m);
+      await track(event, cmd.handle(event, m));
       return cmd;
     }
   }
