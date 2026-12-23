@@ -569,7 +569,9 @@ const COMMANDS: Command[] = [
     name: 'thread-continuation',
     match: async (event) => {
       if (!event.thread_ts) return null;
-      if (event.subtype === 'bot_message') return null;
+      // bot_id too: Jeremy's broadcast replies are thread_broadcast, not
+      // bot_message, and would otherwise trigger him to chat at himself.
+      if (event.subtype === 'bot_message' || event.bot_id) return null;
       const self = getSelf();
 
       // Fast path: parent is still in the in-memory buffer. Like the API
@@ -614,7 +616,7 @@ const COMMANDS: Command[] = [
   {
     name: 'jeremy-chat',
     match: (event) =>
-      event.subtype !== 'bot_message'
+      event.subtype !== 'bot_message' && !event.bot_id
         ? event.text.toLowerCase().match(/jeremy, (.*)/s)
         : null,
     handle: (event, m) => {
