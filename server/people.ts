@@ -57,10 +57,12 @@ const findMatchedNames = (text: string): string[] => {
 
 // Only names in the request belong to the cast. Definitions referenced by
 // that cast provide context, without adding more characters to the scene.
-export const resolveImagePrompt = (text: string): string => {
-  if (!text) return text;
+// The people a request mentions, plus anyone their descriptions mention, as
+// prompt text. '' when nobody in the dictionary is mentioned.
+export const describeCast = (text: string): string => {
+  if (!text) return '';
   const directMatches = findMatchedNames(text);
-  if (directMatches.length === 0) return text;
+  if (directMatches.length === 0) return '';
 
   const allReferenced = new Set(directMatches);
   // Set iteration visits newly added definitions too; visited names prevent
@@ -81,7 +83,15 @@ export const resolveImagePrompt = (text: string): string => {
     : '';
   return (
     `Requested cast (each entry is one distinct character):\n${charList}\n\n` +
-    referenceSection +
+    referenceSection
+  );
+};
+
+export const resolveImagePrompt = (text: string): string => {
+  const cast = describeCast(text);
+  if (!cast) return text;
+  return (
+    cast +
     `Scene request:\n${text}\n\n` +
     'Use supporting definitions to understand references in the requested cast descriptions. A reference to someone in a definition does not add them to the scene. When a description combines features of others, apply those features to that one character. Do not render these instructions or definitions as visible text or labels.'
   );

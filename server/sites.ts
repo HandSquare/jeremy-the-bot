@@ -6,6 +6,7 @@ import generateSlug from './generateSlug';
 import checkSite, { screenshotSite } from './checkSite';
 import { getSite, saveSite, findSiteByThread, Site } from './db';
 import { SlackMessageEvent } from './types';
+import * as people from './people';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -59,8 +60,20 @@ const MAX_FIX_ROUNDS = 2;
 
 // Generates the page, then loads it in a headless browser and feeds any
 // errors back to the model until it comes back clean or we run out of rounds.
-const generateHtml = async (input: string): Promise<string> => {
-  let html = await generateOnce(input);
+// Adds the chat's people dictionary entries for anyone the request mentions,
+// so "make a fan page for Dave" knows who Dave is.
+const withCast = (input: string, request: string): string => {
+  const cast = people.describeCast(request);
+  return cast
+    ? `${cast}These are real people from the group chat; use these descriptions when the request mentions them.\n\n${input}`
+    : input;
+};
+
+const generateHtml = async (
+  input: string,
+  request: string
+): Promise<string> => {
+  let html = await generateOnce(withCast(input, request));
   for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
     const problems = await checkSite(html, SITE_CSP);
     if (!problems.length) break;
@@ -154,7 +167,7 @@ export const makeSite = (event: SlackMessageEvent, prompt: string) => {
   const threadTs = event.thread_ts || event.ts;
   return withErrorReply(event, threadTs, async () => {
     const [html, baseSlug, quip] = await Promise.all([
-      generateHtml(`Build this: ${prompt}`),
+      generateHtml(`Build this: ${prompt}`, prompt),
       generateSlug(prompt),
       makeQuip(prompt),
     ]);
@@ -198,7 +211,8 @@ export const updateSite = (
   withErrorReply(event, site.threadTs, async () => {
     const [html, quip] = await Promise.all([
       generateHtml(
-        `Here is the current site:\n\n${site.html}\n\nApply this change and return the full updated HTML document: ${request}`
+        `Here is the current site:\n\n${site.html}\n\nApply this change and return the full updated HTML document: ${request}`,
+        request
       ),
       makeQuip(`${site.prompt} (they asked to change: ${request})`),
     ]);
