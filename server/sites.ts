@@ -4,7 +4,7 @@ import { web } from './slackClient';
 import { addReactionOnce } from './reactionUtils';
 import generateSlug from './generateSlug';
 import { getSite, saveSite, findSiteByThread, Site } from './db';
-import { THUM_BASE } from './sendPageScreenshot';
+import { getScreenshot } from './sendPageScreenshot';
 import { SlackMessageEvent } from './types';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -148,7 +148,9 @@ const injectMeta = (slug: string, site: Site): string => {
       site.prompt.slice(0, DESCRIPTION_MAX_LEN)
     )}">`,
     `<meta property="og:url" content="${escapeAttr(url)}">`,
-    `<meta property="og:image" content="${escapeAttr(`${THUM_BASE}/${url}`)}">`,
+    `<meta property="og:image" content="${escapeAttr(
+      `${siteBaseUrl()}/s/${slug}/og.png?v=${site.version}`
+    )}">`,
     '<meta name="twitter:card" content="summary_large_image">',
   ].join('\n');
   return /<head[^>]*>/i.test(site.html)
@@ -166,3 +168,18 @@ export const serveSite = async (slug: string): Promise<string | null> => {
 };
 
 export { SITE_CSP };
+
+// Screenshots cached in memory per slug+version; Slack fetches og:image once
+// per unfurl, and a restart just means one re-fetch.
+const ogCache = new Map<string, Buffer>();
+
+export const getSiteOgImage = async (slug: string): Promise<Buffer | null> => {
+  const site = await getSite(slug);
+  if (!site) return null;
+  const key = `${slug}@${site.version}`;
+  const cached = ogCache.get(key);
+  if (cached) return cached;
+  const data = await getScreenshot(siteUrl(slug, site.version));
+  ogCache.set(key, data);
+  return data;
+};

@@ -13,7 +13,7 @@ import { startStore } from './db';
 import { init as initMessageHistory } from './messageHistoryPersistence';
 import { init as initPeople } from './people';
 import { startTimer } from './timer';
-import { serveSite, SITE_CSP } from './sites';
+import { serveSite, SITE_CSP, getSiteOgImage } from './sites';
 
 const app = express();
 
@@ -51,6 +51,20 @@ startTimer();
 
 app.get('/', (_req, res) => {
   res.sendFile(path.join(PROJECT_ROOT, 'public/index.html'));
+});
+
+app.get('/s/:slug/og.png', async (req, res) => {
+  try {
+    const png = await getSiteOgImage(req.params.slug);
+    if (!png) {
+      res.status(404).send('not found');
+      return;
+    }
+    res.type('png').send(png);
+  } catch (e: any) {
+    console.error('site og image error', e.message);
+    res.status(500).send('error');
+  }
 });
 
 app.get('/s/:slug', async (req, res) => {

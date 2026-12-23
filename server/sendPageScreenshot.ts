@@ -1,7 +1,7 @@
 import { web } from './slackClient';
 import { SlackMessageEvent } from './types';
 
-export const THUM_BASE = 'https://image.thum.io/get/width/1280/wait/5000';
+const THUM_BASE = 'https://image.thum.io/get/width/1280/wait/5000';
 const LOADER_SIZE_THRESHOLD = 50_000;
 const RETRY_DELAY_MS = 8_000;
 
@@ -15,17 +15,21 @@ const fetchScreenshot = async (url: string): Promise<Buffer> => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Fetches a screenshot, retrying once if thum.io served its small loader image.
+export const getScreenshot = async (url: string): Promise<Buffer> => {
+  const data = await fetchScreenshot(url);
+  if (data.length >= LOADER_SIZE_THRESHOLD) return data;
+  await sleep(RETRY_DELAY_MS);
+  return fetchScreenshot(url);
+};
+
 const sendPageScreenshot = async (
   event: SlackMessageEvent,
   url: string,
   caption: string
 ): Promise<void> => {
   try {
-    let data = await fetchScreenshot(url);
-    if (data.length < LOADER_SIZE_THRESHOLD) {
-      await sleep(RETRY_DELAY_MS);
-      data = await fetchScreenshot(url);
-    }
+    const data = await getScreenshot(url);
 
     await web.filesUploadV2({
       channel_id: event.channel,
