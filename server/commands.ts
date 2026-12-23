@@ -170,7 +170,7 @@ const COMMANDS: Command[] = [
     handle: (event, ctx) => getVideo(event, ctx.url),
   },
   // A "jeremy, ..." reply in a thread that has a site updates that site.
-  // Must come before `make-a`, `thread-continuation` and `jeremy-chat`.
+  // Must come before `make`, `thread-continuation` and `jeremy-chat`.
   {
     name: 'site-update',
     match: async (event) => {
@@ -189,10 +189,10 @@ const COMMANDS: Command[] = [
     handle: (event, ctx) => updateSite(event, ctx.slug, ctx.site, ctx.request),
   },
   {
-    name: 'make-a',
+    name: 'make',
     match: (event) =>
       event.subtype !== 'bot_message'
-        ? event.text.match(/, make (an? .*)/is)
+        ? event.text.match(/, make (.*)/is)
         : null,
     handle: (event, m) => makeSite(event, m[1]),
   },
