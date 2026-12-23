@@ -174,8 +174,12 @@ const COMMANDS: Command[] = [
   {
     name: 'site-update',
     match: async (event) => {
-      if (event.subtype === 'bot_message' || !event.thread_ts) return null;
       const selfId = getSelf()?.id;
+      // Jeremy's own link reply says 'reply with "jeremy, ..."'; when it's
+      // broadcast to the channel its subtype is thread_broadcast, not
+      // bot_message, so check the author too.
+      if (event.subtype === 'bot_message' || event.user === selfId) return null;
+      if (!event.thread_ts) return null;
       const m = event.text.match(/jeremy,\s*(.*)/is);
       const mentioned = m || (selfId && event.text.includes(`<@${selfId}>`));
       if (!mentioned) return null;
