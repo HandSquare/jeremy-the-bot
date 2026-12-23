@@ -21,7 +21,10 @@ const INSTRUCTIONS =
   'Include a descriptive <title>. Make it look good and work on mobile. ' +
   'When the request involves real-world facts or data, use web search to research it first, embed the real data in the page, ' +
   'and cite sources in a small footer. Never invent numbers and present them as real. ' +
-  'Only use services that work without an API key.';
+  'Only use services that work without an API key. ' +
+  'Write only copy that carries content or tells people how to use the page. No decorative filler: no eyebrow labels, ' +
+  'status pills or badges, taglines, or text describing the page itself (like "interactive experiment" or "fabric study"). ' +
+  'Keep titles plain.';
 
 export const siteBaseUrl = (): string => {
   const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
