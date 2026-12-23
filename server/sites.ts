@@ -64,12 +64,16 @@ const postLink = async (
   });
 };
 
+// Builds running in this process, so a deploy can tell their threads they died.
+const activeBuilds = new Map<string, { channel: string; threadTs: string }>();
+
 const withErrorReply = async (
   event: SlackMessageEvent,
   threadTs: string,
   fn: () => Promise<void>
 ) => {
   await addReactionOnce(event.channel, event.ts, 'hammer_and_wrench');
+  activeBuilds.set(event.ts, { channel: event.channel, threadTs });
   try {
     await fn();
   } catch (e: any) {
@@ -79,8 +83,23 @@ const withErrorReply = async (
       thread_ts: threadTs,
       text: `error sry: ${e.message}`,
     });
+  } finally {
+    activeBuilds.delete(event.ts);
   }
 };
+
+// Called on SIGTERM: Railway is replacing this container, so any build in
+// progress is about to die. Tell each thread so people can re-send.
+export const notifyInterruptedBuilds = () =>
+  Promise.all(
+    [...activeBuilds.values()].map(({ channel, threadTs }) =>
+      web.chat.postMessage({
+        channel,
+        thread_ts: threadTs,
+        text: 'oops, got trapped in a deployment, send it again :pray:',
+      })
+    )
+  );
 
 export const makeSite = (event: SlackMessageEvent, prompt: string) => {
   const threadTs = event.thread_ts || event.ts;

@@ -13,7 +13,12 @@ import { startStore } from './db';
 import { init as initMessageHistory } from './messageHistoryPersistence';
 import { init as initPeople } from './people';
 import { startTimer } from './timer';
-import { serveSite, SITE_CSP, getSiteOgImage } from './sites';
+import {
+  serveSite,
+  SITE_CSP,
+  getSiteOgImage,
+  notifyInterruptedBuilds,
+} from './sites';
 
 const app = express();
 
@@ -44,6 +49,15 @@ const boot = async (): Promise<void> => {
 boot().catch((err) => {
   console.error('boot failed', err);
   process.exit(1);
+});
+
+// Railway sends SIGTERM to the old container on deploy; let in-flight site
+// builds' threads know before we die.
+process.on('SIGTERM', async () => {
+  await notifyInterruptedBuilds().catch((e) =>
+    console.error('notify interrupted builds error', e.message)
+  );
+  process.exit(0);
 });
 
 // Start our clock event listener
