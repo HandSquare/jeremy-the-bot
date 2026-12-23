@@ -29,6 +29,7 @@ import sanityCheck from './sanityCheck';
 import { SlackMessageEvent, SlackMessage, Command } from './types';
 import { getMessageImageSources } from './imageSources';
 import { isTopLevelMessage } from './slackMessages';
+import { makeSite, findThreadSite, updateSite } from './sites';
 
 // ----- helpers -----
 
@@ -167,6 +168,29 @@ const COMMANDS: Command[] = [
       return url ? { url } : null;
     },
     handle: (event, ctx) => getVideo(event, ctx.url),
+  },
+  // A "jeremy, ..." reply in a thread that has a site updates that site.
+  // Must come before `make-a`, `thread-continuation` and `jeremy-chat`.
+  {
+    name: 'site-update',
+    match: async (event) => {
+      if (event.subtype === 'bot_message' || !event.thread_ts) return null;
+      const selfId = getSelf()?.id;
+      const m = event.text.match(/jeremy,\s*(.*)/is);
+      const mentioned = m || (selfId && event.text.includes(`<@${selfId}>`));
+      if (!mentioned) return null;
+      const found = await findThreadSite(event);
+      return found ? { ...found, request: m ? m[1] : event.text } : null;
+    },
+    handle: (event, ctx) => updateSite(event, ctx.slug, ctx.site, ctx.request),
+  },
+  {
+    name: 'make-a',
+    match: (event) =>
+      event.subtype !== 'bot_message'
+        ? event.text.match(/, make (an? .*)/is)
+        : null,
+    handle: (event, m) => makeSite(event, m[1]),
   },
   {
     name: 'what-means',

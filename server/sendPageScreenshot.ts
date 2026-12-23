@@ -1,7 +1,7 @@
 import { web } from './slackClient';
 import { SlackMessageEvent } from './types';
 
-const THUM_BASE = 'https://image.thum.io/get/width/1280/wait/5000';
+export const THUM_BASE = 'https://image.thum.io/get/width/1280/wait/5000';
 const LOADER_SIZE_THRESHOLD = 50_000;
 const RETRY_DELAY_MS = 8_000;
 

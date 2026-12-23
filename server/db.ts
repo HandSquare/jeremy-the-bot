@@ -75,3 +75,35 @@ export const saveChannelHistory = (
 export const deleteChannelHistory = (channelId: string) => {
   return store.doc(`messageHistory/${channelId}`).delete();
 };
+
+export interface Site {
+  html: string;
+  prompt: string;
+  channel: string;
+  threadTs: string;
+  version: number;
+  updatedAt: number;
+}
+
+export const getSite = async (slug: string): Promise<Site | null> => {
+  const snap = await store.doc(`sites/${slug}`).get();
+  return snap.exists ? (snap.data() as Site) : null;
+};
+
+export const saveSite = (slug: string, site: Site) =>
+  store.doc(`sites/${slug}`).set(site);
+
+export const findSiteByThread = async (
+  channel: string,
+  threadTs: string
+): Promise<{ slug: string; site: Site } | null> => {
+  const snap = await store
+    .collection('sites')
+    .where('channel', '==', channel)
+    .where('threadTs', '==', threadTs)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return { slug: doc.id, site: doc.data() as Site };
+};

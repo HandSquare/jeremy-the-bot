@@ -1,0 +1,168 @@
+import crypto from 'crypto';
+import OpenAI from 'openai';
+import { web } from './slackClient';
+import { addReactionOnce } from './reactionUtils';
+import generateSlug from './generateSlug';
+import { getSite, saveSite, findSiteByThread, Site } from './db';
+import { THUM_BASE } from './sendPageScreenshot';
+import { SlackMessageEvent } from './types';
+
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+// Random hex chars appended to the slug so two sites with the same topic don't collide.
+const SLUG_SUFFIX_BYTES = 3;
+// Max characters of the prompt reused as the og:description.
+const DESCRIPTION_MAX_LEN = 200;
+
+const INSTRUCTIONS =
+  'You build small, self-contained single-page websites. ' +
+  'Reply with ONLY one complete HTML document (starting with <!DOCTYPE html>), no markdown fences, no commentary. ' +
+  'Put all CSS and JS inline. You may load libraries from public CDNs (e.g. Chart.js, D3, Leaflet) via <script src>. ' +
+  'Include a descriptive <title>. Make it look good and work on mobile. ' +
+  'When the request involves real-world facts or data, use web search to research it first, embed the real data in the page, ' +
+  'and cite sources in a small footer. Never invent numbers and present them as real.';
+
+export const siteBaseUrl = (): string => {
+  const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
+  return domain ? `https://${domain}` : `http://localhost:${process.env.PORT}`;
+};
+
+const siteUrl = (slug: string, version: number) =>
+  // ?v busts Slack's unfurl cache when a site is updated in place.
+  `${siteBaseUrl()}/s/${slug}?v=${version}`;
+
+const extractHtml = (text: string): string => {
+  const fenced = text.match(/```(?:html)?\s*([\s\S]*?)```/i);
+  const html = (fenced ? fenced[1] : text).trim();
+  if (!/<html[\s>]/i.test(html)) throw new Error('model did not return HTML');
+  return html;
+};
+
+const generateHtml = async (input: string): Promise<string> => {
+  const response = await openai.responses.create({
+    model: 'gpt-5.6-luna',
+    tools: [{ type: 'web_search_preview' }],
+    instructions: INSTRUCTIONS,
+    input,
+  });
+  return extractHtml(response.output_text);
+};
+
+const postLink = async (
+  event: SlackMessageEvent,
+  threadTs: string,
+  text: string
+) => {
+  await web.chat.postMessage({
+    channel: event.channel,
+    thread_ts: threadTs,
+    text,
+    unfurl_links: true,
+  });
+};
+
+const withErrorReply = async (
+  event: SlackMessageEvent,
+  threadTs: string,
+  fn: () => Promise<void>
+) => {
+  await addReactionOnce(event.channel, event.ts, 'hammer_and_wrench');
+  try {
+    await fn();
+  } catch (e: any) {
+    console.log('site error', e);
+    await web.chat.postMessage({
+      channel: event.channel,
+      thread_ts: threadTs,
+      text: `error sry: ${e.message}`,
+    });
+  }
+};
+
+export const makeSite = (event: SlackMessageEvent, prompt: string) => {
+  const threadTs = event.thread_ts || event.ts;
+  return withErrorReply(event, threadTs, async () => {
+    const [html, baseSlug] = await Promise.all([
+      generateHtml(`Build this: ${prompt}`),
+      generateSlug(prompt),
+    ]);
+    const slug = `${baseSlug}-${crypto
+      .randomBytes(SLUG_SUFFIX_BYTES)
+      .toString('hex')}`;
+    const site: Site = {
+      html,
+      prompt,
+      channel: event.channel,
+      threadTs,
+      version: 1,
+      updatedAt: Date.now(),
+    };
+    await saveSite(slug, site);
+    await postLink(
+      event,
+      threadTs,
+      `${siteUrl(
+        slug,
+        site.version
+      )}\nreply in this thread with "jeremy, ..." to change it`
+    );
+  });
+};
+
+export const findThreadSite = (event: SlackMessageEvent) =>
+  event.thread_ts ? findSiteByThread(event.channel, event.thread_ts) : null;
+
+export const updateSite = (
+  event: SlackMessageEvent,
+  slug: string,
+  site: Site,
+  request: string
+) =>
+  withErrorReply(event, site.threadTs, async () => {
+    const html = await generateHtml(
+      `Here is the current site:\n\n${site.html}\n\nApply this change and return the full updated HTML document: ${request}`
+    );
+    const updated: Site = {
+      ...site,
+      html,
+      version: site.version + 1,
+      updatedAt: Date.now(),
+    };
+    await saveSite(slug, updated);
+    await postLink(event, site.threadTs, siteUrl(slug, updated.version));
+  });
+
+const escapeAttr = (s: string) =>
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+const injectMeta = (slug: string, site: Site): string => {
+  const title = site.html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || slug;
+  const url = siteUrl(slug, site.version);
+  const meta = [
+    `<meta property="og:title" content="${escapeAttr(title)}">`,
+    `<meta property="og:description" content="${escapeAttr(
+      site.prompt.slice(0, DESCRIPTION_MAX_LEN)
+    )}">`,
+    `<meta property="og:url" content="${escapeAttr(url)}">`,
+    `<meta property="og:image" content="${escapeAttr(`${THUM_BASE}/${url}`)}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+  ].join('\n');
+  return /<head[^>]*>/i.test(site.html)
+    ? site.html.replace(/<head[^>]*>/i, (m) => `${m}\n${meta}`)
+    : `${meta}\n${site.html}`;
+};
+
+// Sandbox gives the page an opaque origin, so its scripts can't call the
+// bot's own endpoints (e.g. POST /start) with same-origin privileges.
+const SITE_CSP = 'sandbox allow-scripts allow-forms allow-popups allow-modals';
+
+export const serveSite = async (slug: string): Promise<string | null> => {
+  const site = await getSite(slug);
+  return site ? injectMeta(slug, site) : null;
+};
+
+export { SITE_CSP };
